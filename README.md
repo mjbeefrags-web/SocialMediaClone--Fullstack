@@ -87,7 +87,7 @@ docker run --env-file .env -p 8000:8000 -v nocturne-media:/usr/src/app/media noc
 
 ## Hosting and automatic deploys
 
-Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. The site runs on Railway as one service (API and web app together) with a PostgreSQL database and a volume for uploads. When the checks pass on `main`, Railway builds that commit and switches to it once `/api/health` answers.
+Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. It is made to run on Railway as one service (API and web app together) with a PostgreSQL database and a volume for uploads. Connect the service to `main`, turn on **Wait for CI**, and set the health check to `/api/health`. Railway then builds each commit whose checks pass and switches to it once the health check answers.
 
 The service needs these variables:
 
