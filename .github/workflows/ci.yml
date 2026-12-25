@@ -1,0 +1,84 @@
+name: CI
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  DATABASE_HOSTNAME: localhost
+  DATABASE_PORT: 5432
+  DATABASE_NAME: nocturne
+  DATABASE_USERNAME: postgres
+  DATABASE_PASSWORD: ci-only
+  SECRET_KEY: only-for-automated-tests-never-in-production
+
+jobs:
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres: &postgres
+        image: postgres:18
+        env:
+          POSTGRES_DB: nocturne
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Apply table changes and check they match the models
+        run: |
+          alembic upgrade head
+          alembic check
+      - name: Run the tests
+        run: |
+          PGPASSWORD=$DATABASE_PASSWORD createdb -h localhost -U postgres nocturne_test
+          python -m pytest -q
+
+  web:
+    name: Web app build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  image:
+    name: Docker image starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres: *postgres
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t nocturne .
+      - name: Start it the way hosting does and open the site
+        run: |
+          docker run -d --name app --network host -e PORT=9000 \
+            -e DATABASE_HOSTNAME -e DATABASE_PORT -e DATABASE_NAME -e DATABASE_USERNAME -e DATABASE_PASSWORD -e SECRET_KEY nocturne
+          if ! curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:9000/api/health; then
+            docker logs app
+            exit 1
+          fi
+          curl -sf http://localhost:9000/ | grep -q '<div id="root">'
