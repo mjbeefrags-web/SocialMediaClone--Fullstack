@@ -1,0 +1,28 @@
+# Render reads this file to create and update the site: https://render.com/docs/blueprint-spec
+# The database and uploads live on Neon, because Render's free plan deletes both.
+services:
+  - type: web
+    name: nocturne
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: checksPass
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        value: eu-central-1
+      - key: MEDIA_BUCKET
+        value: nocturne-uploads
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP

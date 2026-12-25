@@ -2,15 +2,16 @@ from pathlib import Path
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from .config import settings
 from .paging import Db
 from .routers import activity, auth, comments, discover, me, media, messages, posts, stories, users, ws
-from .storage import media_dir
+from .storage import media_dir, prepare, signed_url
 
+prepare()
 app = FastAPI(title="Nocturne")
 app.add_middleware(
     CORSMiddleware,
@@ -45,7 +46,17 @@ def health(db: Db):
 
 app.include_router(api)
 
-app.mount("/media", StaticFiles(directory=media_dir()), name="media")
+
+class Uploads(StaticFiles):
+    """Serves uploads from disk, or sends the browser to a signed link when they are in cloud storage."""
+
+    async def get_response(self, path, scope):
+        if settings.media_bucket:
+            return RedirectResponse(signed_url(path), 302, headers={"Cache-Control": "private, max-age=3600"})
+        return await super().get_response(path, scope)
+
+
+app.mount("/media", Uploads(directory=media_dir()), name="media")
 
 DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 

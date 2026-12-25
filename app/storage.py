@@ -1,9 +1,17 @@
-"""Uploaded files. Swap this module to move uploads to cloud storage."""
+"""Uploaded files, kept on disk or in S3-compatible storage when MEDIA_BUCKET is set."""
+import logging
+import mimetypes
+import os
+import time
 import uuid
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -12,11 +20,69 @@ from .config import settings
 MAX_PIXELS = 60_000_000
 FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 CHUNK = 1024 * 1024
+HOUR = 3600
+log = logging.getLogger(__name__)
 
 
 def media_dir() -> Path:
     settings.media_dir.mkdir(parents=True, exist_ok=True)
     return settings.media_dir
+
+
+@lru_cache
+def _bucket():
+    """The storage client. Address and keys come from the AWS_... environment variables."""
+    return boto3.client(
+        "s3",
+        region_name=os.environ.get("AWS_REGION"),
+        config=Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path"},
+            # Not every S3-compatible service understands the newer optional checksums.
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        ),
+    )
+
+
+def prepare() -> None:
+    """Creates the bucket the first time the app starts with one."""
+    if not settings.media_bucket:
+        return
+    try:
+        _bucket().head_bucket(Bucket=settings.media_bucket)
+    except ClientError as error:
+        if error.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
+            raise
+        region = os.environ.get("AWS_REGION", "us-east-1")
+        # S3 wants every region named except its first one, where naming it is an error.
+        place = {} if region == "us-east-1" else {"CreateBucketConfiguration": {"LocationConstraint": region}}
+        _bucket().create_bucket(Bucket=settings.media_bucket, **place)
+
+
+def _publish(name: str) -> str:
+    """Moves a file just written to disk into the bucket, if there is one."""
+    if settings.media_bucket:
+        file = media_dir() / name
+        kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        extra = {"ContentType": kind, "CacheControl": "private, max-age=31536000, immutable"}
+        try:
+            _bucket().upload_file(str(file), settings.media_bucket, name, ExtraArgs=extra)
+        finally:
+            file.unlink(missing_ok=True)
+    return name
+
+
+@lru_cache(maxsize=4096)
+def _signed(name: str, period: int) -> str:
+    return _bucket().generate_presigned_url(
+        "get_object", Params={"Bucket": settings.media_bucket, "Key": name}, ExpiresIn=24 * HOUR
+    )
+
+
+def signed_url(name: str) -> str:
+    """Stays the same for 12 hours so browsers can reuse what they downloaded, and works for at least 12 more."""
+    return _signed(name, int(time.time() // (12 * HOUR)))
 
 
 def url(path: str | None) -> str | None:
@@ -36,6 +102,7 @@ def _open(file: BinaryIO) -> Image.Image:
         image = Image.open(BytesIO(data), formats=FORMATS)
         if image.width * image.height > MAX_PIXELS:
             raise HTTPException(413, "That photo has too many pixels. Try a smaller one.")
+        image.draft("RGB", (1600, 1600))  # Large JPEGs are read at a reduced size, which needs far less memory.
         image = ImageOps.exif_transpose(image)
         if image.mode in ("RGBA", "LA", "P", "PA"):
             image = image.convert("RGBA")
@@ -52,7 +119,7 @@ def _write(image: Image.Image, longest: int) -> str:
     copy.thumbnail((longest, longest), Image.Resampling.LANCZOS)
     name = f"{uuid.uuid4().hex}.jpg"
     copy.save(media_dir() / name, "JPEG", quality=86, optimize=True, progressive=True)
-    return name
+    return _publish(name)
 
 
 def save_image(file: BinaryIO) -> dict:
@@ -96,7 +163,7 @@ def save_video(file: BinaryIO, poster: BinaryIO | None) -> dict:
         raise HTTPException(413, f"That video is larger than {settings.max_video_mb} MB.")
     return {
         "kind": "video",
-        "path": name,
+        "path": _publish(name),
         "thumb_path": _write(cover, 640) if cover else None,
         "width": cover.width if cover else None,
         "height": cover.height if cover else None,
@@ -105,5 +172,12 @@ def save_video(file: BinaryIO, poster: BinaryIO | None) -> dict:
 
 def remove(*paths: str | None) -> None:
     for path in paths:
-        if path:
+        if not path:
+            continue
+        if settings.media_bucket:
+            try:
+                _bucket().delete_object(Bucket=settings.media_bucket, Key=path)
+            except (BotoCoreError, ClientError):
+                log.exception("Couldn't delete %s from storage", path)
+        else:
             (media_dir() / path).unlink(missing_ok=True)

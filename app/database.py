@@ -12,6 +12,7 @@ def database_url(name: str | None = None) -> URL:
         host=settings.database_hostname,
         port=int(settings.database_port),
         database=name or settings.database_name,
+        query={"sslmode": settings.database_sslmode},
     )
 
 

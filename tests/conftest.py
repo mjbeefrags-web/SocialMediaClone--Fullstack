@@ -11,6 +11,7 @@ from app.config import settings
 
 # Point the whole app at the "<name>_test" database and a temporary upload folder before it loads.
 settings.database_name += "_test"
+settings.media_bucket = ""
 settings.media_dir = Path(tempfile.mkdtemp(prefix="nocturne-test-"))
 
 from app import models  # noqa: E402

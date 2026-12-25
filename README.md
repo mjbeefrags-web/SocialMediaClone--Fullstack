@@ -87,21 +87,21 @@ docker run --env-file .env -p 8000:8000 -v nocturne-media:/usr/src/app/media noc
 
 ## Hosting and automatic deploys
 
-Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. It is made to run on Railway as one service (API and web app together) with a PostgreSQL database and a volume for uploads. Connect the service to `main`, turn on **Wait for CI**, and set the health check to `/api/health`. Railway then builds each commit whose checks pass and switches to it once the health check answers.
+Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. [render.yaml](render.yaml) describes the hosted site: Render runs the app, and Neon holds the database and uploads. When the checks pass on `main`, Render builds that commit and switches to it once `/api/health` answers.
 
-The service needs these variables:
+To set it up:
 
-| Variable | Value |
-| --- | --- |
-| `DATABASE_HOSTNAME`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | References to the Postgres service's `PG...` variables |
-| `SECRET_KEY` | A long random value used nowhere else |
-| `MEDIA_DIR` | Where the volume is mounted, such as `/data/media` |
-| `CLIENT_IP_HEADER` | `X-Real-IP`, so sign-in limits apply to each visitor |
+1. Create a [Neon](https://neon.com) project in AWS Europe (Frankfurt). Its **Connect** dialog has the database address, and the **Storage** tab there has the upload settings.
+2. Open [this repository in Render](https://render.com/deploy?repo=https://github.com/mjbeefrags-web/SocialMediaClone--Fullstack) and fill in the four values it asks for: `DATABASE_URL`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+
+The signing key, the tables and the upload bucket are created for you. On Render's free plan the site sleeps after 15 quiet minutes and takes about a minute to wake.
+
+Any host that runs Docker images works too. See [.env.example](.env.example) for the settings.
 
 ## Good to know
 
 - Run one server process. Live updates are passed along in memory, so a second process wouldn't hear about them.
-- Uploads are stored on disk in `MEDIA_DIR`. Their addresses can't be guessed, but anyone given a file's address can open it, even if the account is private.
+- Uploads are stored on disk in `MEDIA_DIR`, or in S3-compatible storage if you set `MEDIA_BUCKET`. Their addresses can't be guessed, but anyone given a file's address can open it, even if the account is private.
 - Videos are stored as uploaded (MP4, WebM or MOV, up to 100 MB). Some MOV files won't play in every browser. HEIC photos aren't supported.
 - Reports are saved in the `reports` table. There is no moderation screen yet.
 - There is no password reset by email.
