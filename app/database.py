@@ -1,18 +1,30 @@
-from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import URL, create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
 from .config import settings
 
 
-SQLALCHEMY_DATABSE_URL=f'postgresql://{settings.database_username}:{settings.database_password}@{settings.database_hostname}:{settings.database_port}/{settings.database_name}'
-engine= create_engine(SQLALCHEMY_DATABSE_URL)
+def database_url(name: str | None = None) -> URL:
+    return URL.create(
+        "postgresql+psycopg2",
+        username=settings.database_username,
+        password=settings.database_password,
+        host=settings.database_hostname,
+        port=int(settings.database_port),
+        database=name or settings.database_name,
+    )
 
-sessionLocal= sessionmaker(autocommit=False ,autoflush=False,bind=engine)
 
-Base = declarative_base()
+engine = create_engine(database_url(), pool_pre_ping=True)
+SessionLocal = sessionmaker(autoflush=False, bind=engine)
+
+
+class Base(DeclarativeBase):
+    pass
+
 
 def get_db():
-    db = sessionLocal()
+    db = SessionLocal()
     try:
         yield db
     finally:

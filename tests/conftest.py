@@ -1,126 +1,112 @@
+import tempfile
+from io import BytesIO
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
-from app.main import app
-from app.schemas import UserOut
-from app.database import get_db
-from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from PIL import Image
+from sqlalchemy import text
+
 from app.config import settings
-from app.database import Base
-import pytest
 
-from app import schemas
-import pytest
-from app.config import settings
-from jose import jwt
-from app.oauth2 import create_access_token
-from app import models
+# Point the whole app at the "<name>_test" database and a temporary upload folder before it loads.
+settings.database_name += "_test"
+settings.media_dir = Path(tempfile.mkdtemp(prefix="nocturne-test-"))
 
-SQLALCHEMY_DATABSE_URL=f'postgresql://{settings.database_username}:{settings.database_password}@{settings.database_hostname}:{settings.database_port}/{settings.database_name}_test'
-engine= create_engine(SQLALCHEMY_DATABSE_URL)
+from app import models  # noqa: E402
+from app.database import Base, SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+from app.routers import auth  # noqa: E402
 
-TestingsessionLocal= sessionmaker(autocommit=False ,autoflush=False,bind=engine)
+PASSWORD = "test-password-1"
 
 
+class Person(TestClient):
+    """A signed-in account. Paths are relative to /api."""
+
+    def __init__(self, username: str):
+        super().__init__(app, base_url="http://testserver/api/")
+        self.username = username
+        body = {"email": f"{username}@example.com", "username": username, "name": username.title(), "password": PASSWORD}
+        res = self.post("auth/register", json=body)
+        assert res.status_code == 201, res.text
+        self.token = res.json()["access_token"]
+        self.headers["Authorization"] = f"Bearer {self.token}"
+
+    def upload(self, color="navy", **extra) -> int:
+        res = self.post("media", files={"file": ("photo.png", picture(color, **extra), "image/png")})
+        assert res.status_code == 201, res.text
+        return res.json()["id"]
+
+    def share(self, content="", photos=1, **extra) -> dict:
+        ids = [self.upload() for _ in range(photos)]
+        res = self.post("posts", json={"content": content, "media_ids": ids, **extra})
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    def story(self) -> dict:
+        res = self.post("stories", json={"media_id": self.upload(), "caption": "tonight"})
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    def follow(self, other: "Person") -> str:
+        return self.post(f"users/{other.username}/follow").json()["follow"]
+
+    def chat(self, *others: "Person", title="") -> dict:
+        res = self.post("conversations", json={"usernames": [o.username for o in others], "title": title})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    def say(self, chat_id: int, content="", **extra):
+        return self.post(f"conversations/{chat_id}/messages", json={"content": content, **extra})
+
+    def items(self, path: str) -> list[dict]:
+        res = self.get(path)
+        assert res.status_code == 200, res.text
+        return res.json()["items"]
 
 
-@pytest.fixture()
-def session():
-    print("my session fixture ran")
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    db = TestingsessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+def picture(color="navy", size=(80, 60), format="PNG", **save) -> bytes:
+    out = BytesIO()
+    Image.new("RGB", size, color).save(out, format, **save)
+    return out.getvalue()
 
 
-@pytest.fixture()
-def client(session):
-    def override_get_db():
+@pytest.fixture(scope="session", autouse=True)
+def tables():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
 
-        try:
-            yield session
-        finally:
-            session.close()
-    app.dependency_overrides[get_db] = override_get_db
-    yield TestClient(app)
 
+@pytest.fixture(autouse=True)
+def clean(tables):
+    with engine.begin() as db:
+        names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+        db.execute(text(f"truncate {names} restart identity cascade"))
+    auth._failures.clear()
 
 
 @pytest.fixture
-def test_user(client):
-    user_data= {"email":"dylr540@gmail.com", 
-                "password":"mjbee123"}
-
-    res = client.post("/users/" , json=user_data)
-
-
-    assert res.status_code == 201
-    new_user = res.json()
-    new_user["password"]=user_data["password"] 
-    return new_user
-
-@pytest.fixture
-def test_user2(client):
-    user_data= {"email":"dylr5402@gmail.com",
-                "password":"mjbee123"}
-
-    res = client.post("/users/" , json=user_data)
-
-
-    assert res.status_code == 201
-    new_user = res.json()
-    new_user["password"]=user_data["password"]
-    return new_user
+def db():
+    with SessionLocal() as session:
+        yield session
 
 
 @pytest.fixture
-def token(test_user):
-    return create_access_token({"user_id":test_user['id']})
+def client():
+    return TestClient(app, base_url="http://testserver/api/")
 
 
 @pytest.fixture
-def authorized_client(client,token):
-    client.headers={
-        **client.headers,
-        "Authorization":f"Bearer {token}"
-    }
-    return client
+def ana():
+    return Person("ana")
+
 
 @pytest.fixture
-def test_posts(test_user, session,test_user2):
-    post_data=[
-        {
-            "title":"first post",
-            "content":"first content",
-            "owner_id":test_user['id']
-        },
-        {   "title":"secound post ",
-            "content":"whatever",
-            "owner_id":test_user['id']
-            },
-        {
-             "title":"thirdpost",
-            "content":"yeahyeah",
-            "owner_id":test_user['id']
-        },
-         {
-                     "title":"thirdpost",
-                    "content":"yeahyeah",
-                    "owner_id":test_user2['id']
-                }
+def ben():
+    return Person("ben")
 
 
-    ]
-
-    def create_posts_modle(posts):
-        return models.post(**posts)
-
-
-    post_map = map(create_posts_modle, post_data)
-    posts = list(post_map)
-    session.add_all(posts)
-    session.commit()
-    return session.query(models.post).all()
+@pytest.fixture
+def cleo():
+    return Person("cleo")

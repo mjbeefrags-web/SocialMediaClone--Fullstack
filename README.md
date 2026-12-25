@@ -1,59 +1,131 @@
 # Nocturne
 
-Nocturne is a small social space for sharing thoughts and finding interesting ideas. The FastAPI backend serves the responsive web app directly, so you can run both with one command.
+[![CI](https://github.com/mjbeefrags-web/SocialMediaClone--Fullstack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mjbeefrags-web/SocialMediaClone--Fullstack/actions/workflows/ci.yml)
+
+Nocturne is a social app for photos, short videos, stories and conversations. The FastAPI backend serves the API, live updates and the built web app from one address.
 
 ## Screenshots
 
-| Sign in | Community feed |
+| Sign in | Home |
 | --- | --- |
-| ![Nocturne sign-in page](docs/screenshots/sign-in.png) | ![Nocturne community feed](docs/screenshots/community-feed.png) |
+| ![Sign-in page](docs/screenshots/sign-in.png) | ![Home feed](docs/screenshots/community-feed.png) |
 
-| Dark mode |
-| --- |
-| ![Nocturne community feed in dark mode](docs/screenshots/dark-mode.png) |
+| Messages | Flickers |
+| --- | --- |
+| ![Messages](docs/screenshots/messages.png) | ![Short videos](docs/screenshots/flickers.png) |
 
-The feed screenshots use sample preview data.
+| Story | Profile in dark mode |
+| --- | --- |
+| ![Story viewer](docs/screenshots/story.png) | ![Profile in dark mode](docs/screenshots/dark-mode.png) |
 
-## Run it in two steps
+The screenshots show the sample data: 7 people, 12 posts and 12 Flickers with sound. All of its pictures, videos and sounds were generated for this project.
 
-Before starting, make sure Python dependencies are installed, PostgreSQL is running, and the root `.env` file contains the database and authentication settings used by `app/config.py`.
+## What you can do
 
-1. From the repository root, start the app:
+- **Post** up to 10 photos or videos, with shapes, looks, tags, mentions, a location and descriptions for people who can't see them. Posts with only words work too.
+- **Stories** last 24 hours. See who viewed them, reply to them, and keep the best as highlights.
+- **Flickers** are short upright videos in a swipeable feed.
+- **Message** one person or a group: photos, videos, shared posts, replies, reactions, unsend, typing and seen, all live.
+- **Follow** people, or make your account private and choose who gets in.
+- **Like, comment, reply, save, share**, and get notified as it happens.
+- **Discover** people, tags and posts with Explore and search.
+- **Stay in control**: hide like counts, turn comments off, archive posts, block, report, change your password or delete your account.
+
+## Set it up
+
+You need Python 3.13 or newer, Node 22.22 or newer, and PostgreSQL. Run these from the repository root.
+
+1. Install everything and build the web app:
+
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   npm --prefix frontend ci
+   npm --prefix frontend run build
+   ```
+
+2. Copy `.env.example` to `.env`. Fill in your database details and a `SECRET_KEY` (the file says how to make one). Create the database it names if it doesn't exist.
+
+3. Create or update the tables. Data from earlier versions of this app is kept. Back up first if you care about it.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m alembic upgrade head
+   ```
+
+4. Optional: add sample accounts, posts, stories and chats. Don't do this on a site other people can reach, because the sample accounts share a known password.
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m app.seed
+   ```
+
+5. Start it and open **http://127.0.0.1:8000**. API docs are at **/docs**.
 
    ```powershell
    .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
    ```
 
-2. Open **http://127.0.0.1:8000** in your browser. The interactive API docs are at **http://127.0.0.1:8000/docs**.
+### Working on the web app
 
-## What you can do
+Keep the server running and start `npm --prefix frontend run dev` in a second terminal. Open **http://localhost:5173** and changes appear as you save.
 
-- Create an account and sign in with JWT authentication.
-- Browse and search the community feed.
-- Write, edit, and delete your own posts.
-- Like posts and revisit them in **Liked posts**.
-- Switch between light and dark themes; your theme choice is saved in the browser.
-- Use the responsive interface on desktop and mobile.
+### Tests
+
+Tests use a separate database named after yours with `_test` on the end. Create it first, then run:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest
+```
+
+### Docker
+
+The image builds the web app and updates the tables when it starts. Give it your `.env` and somewhere to keep uploads. `DATABASE_HOSTNAME` must be reachable from inside the container.
+
+```powershell
+docker build -t nocturne .
+docker run --env-file .env -p 8000:8000 -v nocturne-media:/usr/src/app/media nocturne
+```
+
+## Hosting and automatic deploys
+
+Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. The site runs on Railway as one service (API and web app together) with a PostgreSQL database and a volume for uploads. When the checks pass on `main`, Railway builds that commit and switches to it once `/api/health` answers.
+
+The service needs these variables:
+
+| Variable | Value |
+| --- | --- |
+| `DATABASE_HOSTNAME`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | References to the Postgres service's `PG...` variables |
+| `SECRET_KEY` | A long random value used nowhere else |
+| `MEDIA_DIR` | Where the volume is mounted, such as `/data/media` |
+| `CLIENT_IP_HEADER` | `X-Real-IP`, so sign-in limits apply to each visitor |
+
+## Good to know
+
+- Run one server process. Live updates are passed along in memory, so a second process wouldn't hear about them.
+- Uploads are stored on disk in `MEDIA_DIR`. Their addresses can't be guessed, but anyone given a file's address can open it, even if the account is private.
+- Videos are stored as uploaded (MP4, WebM or MOV, up to 100 MB). Some MOV files won't play in every browser. HEIC photos aren't supported.
+- Reports are saved in the `reports` table. There is no moderation screen yet.
+- There is no password reset by email.
 
 ## Project structure
 
 ```text
 app/
-  main.py             FastAPI app and frontend hosting
-  models.py           SQLAlchemy models
-  schemas.py          Request and response schemas
-  routers/
-    auth.py           Login and token creation
-    post.py           Post feed and CRUD endpoints
-    user.py           User registration and profile endpoint
-    vote.py           Voting and liked-post endpoints
-frontend/
-  index.html          Nocturne pages and app structure
-  app.js              Frontend behavior and API integration
-  styles.css          Responsive light and dark themes
-tests/                API tests
+  main.py        App, uploads and web app hosting
+  models.py      Tables
+  access.py      Who can see what
+  realtime.py    Live updates
+  storage.py     Photo and video checks and saving
+  seed.py        Sample data
+  routers/       API endpoints by area
+alembic/         Table changes over time
+frontend/src/
+  pages/         Screens
+  components/    Shared pieces
+  lib/           API client, live updates, photo editing
+  styles/        Light and dark themes
+tests/           API tests
 ```
 
 ## Tech
 
-FastAPI, PostgreSQL, SQLAlchemy, Pydantic, Alembic, JWT authentication, and plain HTML/CSS/JavaScript.
+FastAPI, PostgreSQL, SQLAlchemy, Alembic, Pydantic, Pillow, WebSockets, React, TypeScript, Vite and TanStack Query.
