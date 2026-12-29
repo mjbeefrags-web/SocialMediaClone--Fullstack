@@ -23,8 +23,8 @@ def photo(size, mode, kind, **save) -> bytes:
 
 photos = {
     "phone.jpg": photo((8000, 6000), "RGB", "JPEG"),
-    "progressive.jpg": photo((4000, 3000), "RGB", "JPEG", progressive=True),
-    "transparent.png": photo((4000, 3000), "RGBA", "PNG", compress_level=1),
+    "progressive.jpg": photo((3840, 2160), "RGB", "JPEG", progressive=True),
+    "transparent.png": photo((3840, 2160), "RGBA", "PNG", compress_level=1),
 }
 
 

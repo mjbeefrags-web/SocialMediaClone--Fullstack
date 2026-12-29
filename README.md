@@ -93,7 +93,7 @@ To set it up:
 
 1. Create a [Neon](https://neon.com) project in AWS Europe (Frankfurt). Its **Connect** dialog has the database address, and the **Storage** tab there has the upload settings.
 2. On [Back4app Containers](https://containers.back4app.com), create an app from this repository with the branch `deploy` and automatic deployments on.
-3. Add these environment variables: `DATABASE_URL`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` from Neon, `MEDIA_BUCKET=nocturne-uploads`, `MAX_IMAGE_MEGAPIXELS=12`, and a `SECRET_KEY` of at least 32 random characters.
+3. Add these environment variables: `DATABASE_URL`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` from Neon, `MEDIA_BUCKET=nocturne-uploads`, `MAX_IMAGE_MEGAPIXELS=9`, and a `SECRET_KEY` of at least 32 random characters.
 
 The tables and the upload bucket are created on the first start. The free plan has 256 MB of memory, which the checks test with large photos.
 

@@ -19,6 +19,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from .config import settings
 
 MAX_PIXELS = 60_000_000
+LARGEST = 1600  # The longest side of a stored photo.
 FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 CHUNK = 1024 * 1024
 HOUR = 3600
@@ -107,16 +108,19 @@ def _open(file: BinaryIO) -> Image.Image:
             raise HTTPException(413, "That photo has too many pixels. Try a smaller one.")
         # Large JPEGs are read at a reduced size, which needs far less memory. Progressive ones don't gain from it.
         if not image.info.get("progressive"):
-            image.draft("RGB", tuple(max(1, side * 1600 // max(image.size)) for side in image.size))
+            image.draft("RGB", tuple(max(1, side * LARGEST // max(image.size)) for side in image.size))
         if image.width * image.height > settings.max_image_megapixels * 1_000_000:
             raise HTTPException(413, "That photo has too many pixels. Try a smaller one.")
         ImageOps.exif_transpose(image, in_place=True)
         if image.mode in ("RGBA", "LA", "P", "PA"):
             image = image if image.mode == "RGBA" else image.convert("RGBA")
             backdrop = Image.new("RGB", image.size, "white")
-            backdrop.paste(image, mask=image.getchannel("A"))
-            return backdrop
-        return image if image.mode == "RGB" else image.convert("RGB")
+            backdrop.paste(image, mask=image)
+            image = backdrop
+        image = image if image.mode == "RGB" else image.convert("RGB")
+        # Nothing bigger is ever stored, so let go of the full-size photo right away.
+        image.thumbnail((LARGEST, LARGEST), Image.Resampling.LANCZOS)
+        return image
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise HTTPException(415, "That photo can't be read. Use a JPEG, PNG, WebP or GIF.") from None
 
@@ -133,13 +137,12 @@ def _write(image: Image.Image, longest: int) -> str:
 def save_image(file: BinaryIO) -> dict:
     with one_at_a_time:
         image = _open(file)
-        scale = min(1, 1600 / max(image.size))
         return {
             "kind": "image",
-            "path": _write(image, 1600),
+            "path": _write(image, LARGEST),
             "thumb_path": _write(image, 640),
-            "width": max(1, round(image.width * scale)),
-            "height": max(1, round(image.height * scale)),
+            "width": image.width,
+            "height": image.height,
         }
 
 
