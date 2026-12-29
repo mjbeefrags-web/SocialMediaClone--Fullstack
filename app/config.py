@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     # Set this to keep uploads in S3-compatible storage. The usual AWS_... variables say where and who.
     media_bucket: str = ""
     max_image_mb: int = 20
+    # Lower this on hosts with little memory: reading a photo takes several bytes for every pixel.
+    max_image_megapixels: int = 60
     max_video_mb: int = 100
     # Comma-separated web origins allowed to call the API from another address.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

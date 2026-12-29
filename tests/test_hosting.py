@@ -50,6 +50,26 @@ def test_uploads_go_to_the_bucket_and_leave_nothing_on_disk(bucket, ana):
     assert set(settings.media_dir.iterdir()) == before
 
 
+def test_small_hosts_can_refuse_photos_that_need_too_much_memory(monkeypatch, ana):
+    monkeypatch.setattr(settings, "max_image_megapixels", 4)
+
+    def send(**kind):
+        return ana.post("media", files={"file": ("big", picture(size=(4000, 3000), **kind), "image/any")})
+
+    assert send(format="PNG").status_code == 413
+    assert send(format="JPEG", progressive=True).status_code == 413
+    # An ordinary JPEG is read at a reduced size, so the same photo is fine.
+    assert send(format="JPEG").status_code == 201
+
+
+def test_a_bad_video_cover_leaves_nothing_behind(ana):
+    before = set(settings.media_dir.iterdir())
+    video = b"\x00\x00\x00\x18ftypmp42" + b"0" * 64
+    files = {"file": ("clip.mp4", video, "video/mp4"), "poster": ("cover.png", b"not a photo", "image/png")}
+    assert ana.post("media", files=files).status_code == 415
+    assert set(settings.media_dir.iterdir()) == before
+
+
 def test_videos_keep_their_type(bucket, ana):
     video = b"\x00\x00\x00\x18ftypmp42" + b"0" * 64
     files = {"file": ("clip.mp4", video, "video/mp4"), "poster": ("cover.png", picture(), "image/png")}

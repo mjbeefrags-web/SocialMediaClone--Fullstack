@@ -87,14 +87,15 @@ docker run --env-file .env -p 8000:8000 -v nocturne-media:/usr/src/app/media noc
 
 ## Hosting and automatic deploys
 
-Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. [render.yaml](render.yaml) describes the hosted site: Render runs the app, and Neon holds the database and uploads. When the checks pass on `main`, Render builds that commit and switches to it once `/api/health` answers.
+Every push runs [the checks](.github/workflows/ci.yml): the API tests against PostgreSQL, the web app build, and a start-up test of the Docker image. When they pass on `main`, the commit moves on to the `deploy` branch, which the host watches, so the site only ever gets code that passed. Back4app runs the Docker image, and Neon holds the database and uploads. Both have free plans that don't ask for a card.
 
 To set it up:
 
 1. Create a [Neon](https://neon.com) project in AWS Europe (Frankfurt). Its **Connect** dialog has the database address, and the **Storage** tab there has the upload settings.
-2. Open [this repository in Render](https://render.com/deploy?repo=https://github.com/mjbeefrags-web/SocialMediaClone--Fullstack) and fill in the four values it asks for: `DATABASE_URL`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+2. On [Back4app Containers](https://containers.back4app.com), create an app from this repository with the branch `deploy` and automatic deployments on.
+3. Add these environment variables: `DATABASE_URL`, `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` from Neon, `MEDIA_BUCKET=nocturne-uploads`, `MAX_IMAGE_MEGAPIXELS=12`, and a `SECRET_KEY` of at least 32 random characters.
 
-The signing key, the tables and the upload bucket are created for you. On Render's free plan the site sleeps after 15 quiet minutes and takes about a minute to wake.
+The tables and the upload bucket are created on the first start. The free plan has 256 MB of memory, which the checks test with large photos.
 
 Any host that runs Docker images works too. See [.env.example](.env.example) for the settings.
 

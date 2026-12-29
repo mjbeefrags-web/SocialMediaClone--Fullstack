@@ -75,10 +75,31 @@ jobs:
       - run: docker build -t nocturne .
       - name: Start it the way hosting does and open the site
         run: |
-          docker run -d --name app --network host -e PORT=9000 \
+          docker run -d --name app --network host -m 256m --memory-swap 256m -e PORT=9000 -e MAX_IMAGE_MEGAPIXELS=12 \
             -e DATABASE_HOSTNAME -e DATABASE_PORT -e DATABASE_NAME -e DATABASE_USERNAME -e DATABASE_PASSWORD -e SECRET_KEY nocturne
           if ! curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:9000/api/health; then
             docker logs app
             exit 1
           fi
           curl -sf http://localhost:9000/ | grep -q '<div id="root">'
+      - name: Upload large photos at the same time within the free plan's 256 MB
+        run: |
+          python3 -m pip install -q pillow requests
+          python3 tests/small_host.py http://localhost:9000 || { docker logs --tail 30 app; exit 1; }
+          docker stats --no-stream app
+          test "$(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}} {{.State.Running}}' app)" = "false 0 true"
+
+  release:
+    name: Hand over to hosting
+    # The host watches the "deploy" branch, so it only ever sees commits that passed everything above.
+    if: github.ref == 'refs/heads/main'
+    needs: [api, web, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git push origin HEAD:refs/heads/deploy
